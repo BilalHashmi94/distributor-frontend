@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 // ─────────────────────────────────────────────
 // CONFIG
 // ─────────────────────────────────────────────
-const API_BASE = "http://localhost:5200/api";
+const API_BASE = "https://distributor-portal-roan.vercel.app/api";
 
 // ─────────────────────────────────────────────
 // AUTH CONTEXT
