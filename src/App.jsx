@@ -1,9 +1,101 @@
-import { useState, useEffect, useContext, createContext, useRef, useCallback } from "react";
+import {
+  useState,
+  useEffect,
+  useContext,
+  createContext,
+  useRef,
+  useCallback,
+} from "react";
 import * as XLSX from "xlsx";
+import {
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from "recharts";
+
+
+// ── Paste your G, api, MONTH_NAMES, StatCard, LoadingSpinner, EmptyState,
+//    PageHeader constants here if using this as a standalone file.
+//    If dropping into App.jsx, just replace the AdminDashboard function below.
+
+// ─── COLOUR PALETTE ───────────────────────────
+const CHART_COLORS = [
+  "#e8c547", "#4a9eff", "#3bc47a", "#e05555",
+  "#a855f7", "#f97316", "#06b6d4", "#ec4899",
+  "#84cc16", "#f59e0b",
+];
+
+const countBy = (arr, key) =>
+  arr.reduce((acc, row) => {
+    const v = String(row[key] ?? "Unknown").trim() || "Unknown";
+    acc[v] = (acc[v] || 0) + 1;
+    return acc;
+  }, {});
+
+const toChartData = (obj) =>
+  Object.entries(obj)
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
+
+const isActive = (row) => {
+  const s = String(row["Status"] || "").toLowerCase();
+  return s.includes("actice") || s.includes("active");
+};
+
+const isYes = (row, key) =>
+  String(row[key] || "").toLowerCase().trim() === "yes";
+
+const norm = (rows) =>
+  rows.map((row) =>
+    Object.fromEntries(Object.entries(row).map(([k, v]) => [k.trim(), v]))
+  );
+
+const ChartTooltip = ({ active, payload, label }) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <div style={{
+      background: "#1c1c38", border: "1px solid #2a2a50", borderRadius: 8,
+      padding: "10px 14px", fontFamily: "'DM Sans', sans-serif", fontSize: 13,
+    }}>
+      {label && <div style={{ color: "#a0a3c4", marginBottom: 6 }}>{label}</div>}
+      {payload.map((p, i) => (
+        <div key={i} style={{ color: p.color || "#e8c547", fontWeight: 600 }}>
+          {p.name}: {p.value}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+function ChartCard({ title, subtitle, children, span = 1 }) {
+  return (
+    <div style={{
+      background: "#13132b", border: "1px solid #2a2a50", borderRadius: 14,
+      padding: "20px 24px", gridColumn: span === 2 ? "span 2" : undefined,
+    }}>
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ color: "#eef0f8", fontWeight: 700, fontSize: 15 }}>{title}</div>
+        {subtitle && <div style={{ color: "#7b7ea8", fontSize: 12, marginTop: 2 }}>{subtitle}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 // ─────────────────────────────────────────────
 // CONFIG
 // ─────────────────────────────────────────────
+// const API_BASE = "http://localhost:5200/api";
 const API_BASE = "https://distributor-portal-roan.vercel.app/api";
 
 // ─────────────────────────────────────────────
@@ -106,21 +198,40 @@ function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={addToast}>
       {children}
-      <div style={{ position: "fixed", bottom: 24, right: 24, zIndex: 9999, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div
+        style={{
+          position: "fixed",
+          bottom: 24,
+          right: 24,
+          zIndex: 9999,
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+        }}
+      >
         {toasts.map((t) => (
-          <div key={t.id} style={{
-            background: t.type === "error" ? "#c0392b" : t.type === "warn" ? "#d68910" : "#1a6b3c",
-            color: "#fff",
-            padding: "12px 20px",
-            borderRadius: 10,
-            fontFamily: "'DM Sans', sans-serif",
-            fontSize: 14,
-            fontWeight: 500,
-            boxShadow: "0 6px 24px rgba(0,0,0,0.25)",
-            animation: "slideIn 0.3s ease",
-            maxWidth: 360,
-          }}>
-            {t.type === "error" ? "✗ " : t.type === "warn" ? "⚠ " : "✓ "}{t.msg}
+          <div
+            key={t.id}
+            style={{
+              background:
+                t.type === "error"
+                  ? "#c0392b"
+                  : t.type === "warn"
+                    ? "#d68910"
+                    : "#1a6b3c",
+              color: "#fff",
+              padding: "12px 20px",
+              borderRadius: 10,
+              fontFamily: "'DM Sans', sans-serif",
+              fontSize: 14,
+              fontWeight: 500,
+              boxShadow: "0 6px 24px rgba(0,0,0,0.25)",
+              animation: "slideIn 0.3s ease",
+              maxWidth: 360,
+            }}
+          >
+            {t.type === "error" ? "✗ " : t.type === "warn" ? "⚠ " : "✓ "}
+            {t.msg}
           </div>
         ))}
       </div>
@@ -146,7 +257,12 @@ const G = {
   danger: "#e05555",
   info: "#4a9eff",
   // Common styles
-  card: { background: "#13132b", border: "1px solid #2a2a50", borderRadius: 14, padding: 24 },
+  card: {
+    background: "#13132b",
+    border: "1px solid #2a2a50",
+    borderRadius: 14,
+    padding: 24,
+  },
   input: {
     background: "#0d0d1a",
     border: "1px solid #2a2a50",
@@ -195,7 +311,20 @@ const G = {
   },
 };
 
-const MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 
 // ─────────────────────────────────────────────
 // LOGIN PAGE
@@ -222,49 +351,92 @@ function LoginPage({ onLogin }) {
   };
 
   return (
-    <div style={{
-      minHeight: "100vh",
-      background: G.bg,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontFamily: "'DM Sans', sans-serif",
-    }}>
+    <div
+      style={{
+        minHeight: "100vh",
+        background: G.bg,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: "'DM Sans', sans-serif",
+      }}
+    >
       {/* Background pattern */}
-      <div style={{
-        position: "fixed", inset: 0, opacity: 0.04,
-        backgroundImage: "radial-gradient(circle at 25px 25px, #e8c547 1px, transparent 0)",
-        backgroundSize: "50px 50px",
-        pointerEvents: "none",
-      }} />
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          opacity: 0.04,
+          backgroundImage:
+            "radial-gradient(circle at 25px 25px, #e8c547 1px, transparent 0)",
+          backgroundSize: "50px 50px",
+          pointerEvents: "none",
+        }}
+      />
       <div style={{ width: "100%", maxWidth: 420, padding: "0 20px" }}>
         {/* Logo */}
         <div style={{ textAlign: "center", marginBottom: 40 }}>
-          <div style={{
-            width: 64, height: 64, borderRadius: 16,
-            background: "linear-gradient(135deg, #e8c547 0%, #b8962a 100%)",
-            display: "inline-flex", alignItems: "center", justifyContent: "center",
-            fontSize: 28, marginBottom: 16, boxShadow: "0 8px 32px rgba(232,197,71,0.3)",
-          }}>📊</div>
-          <h1 style={{ color: G.text, margin: "0 0 6px", fontSize: 26, fontWeight: 800, letterSpacing: -0.5 }}>
+          <div
+            style={{
+              width: 64,
+              height: 64,
+              borderRadius: 16,
+              background: "linear-gradient(135deg, #e8c547 0%, #b8962a 100%)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 28,
+              marginBottom: 16,
+              boxShadow: "0 8px 32px rgba(232,197,71,0.3)",
+            }}
+          >
+            📊
+          </div>
+          <h1
+            style={{
+              color: G.text,
+              margin: "0 0 6px",
+              fontSize: 26,
+              fontWeight: 800,
+              letterSpacing: -0.5,
+            }}
+          >
             Distributor Portal
           </h1>
-          <p style={{ color: G.textMuted, margin: 0, fontSize: 14 }}>Sign in to your account</p>
+          <p style={{ color: G.textMuted, margin: 0, fontSize: 14 }}>
+            Sign in to your account
+          </p>
         </div>
 
         <form onSubmit={handleSubmit} style={{ ...G.card, padding: 32 }}>
           {error && (
-            <div style={{
-              background: "rgba(224,85,85,0.12)", border: "1px solid rgba(224,85,85,0.3)",
-              borderRadius: 8, padding: "12px 16px", marginBottom: 20,
-              color: "#e05555", fontSize: 14,
-            }}>
+            <div
+              style={{
+                background: "rgba(224,85,85,0.12)",
+                border: "1px solid rgba(224,85,85,0.3)",
+                borderRadius: 8,
+                padding: "12px 16px",
+                marginBottom: 20,
+                color: "#e05555",
+                fontSize: 14,
+              }}
+            >
               {error}
             </div>
           )}
 
           <div style={{ marginBottom: 20 }}>
-            <label style={{ display: "block", color: G.textSub, fontSize: 13, fontWeight: 600, marginBottom: 8, letterSpacing: 0.5, textTransform: "uppercase" }}>
+            <label
+              style={{
+                display: "block",
+                color: G.textSub,
+                fontSize: 13,
+                fontWeight: 600,
+                marginBottom: 8,
+                letterSpacing: 0.5,
+                textTransform: "uppercase",
+              }}
+            >
               Email Address
             </label>
             <input
@@ -279,7 +451,17 @@ function LoginPage({ onLogin }) {
           </div>
 
           <div style={{ marginBottom: 28 }}>
-            <label style={{ display: "block", color: G.textSub, fontSize: 13, fontWeight: 600, marginBottom: 8, letterSpacing: 0.5, textTransform: "uppercase" }}>
+            <label
+              style={{
+                display: "block",
+                color: G.textSub,
+                fontSize: 13,
+                fontWeight: 600,
+                marginBottom: 8,
+                letterSpacing: 0.5,
+                textTransform: "uppercase",
+              }}
+            >
               Password
             </label>
             <input
@@ -292,12 +474,29 @@ function LoginPage({ onLogin }) {
             />
           </div>
 
-          <button type="submit" disabled={loading} style={{ ...G.btn, width: "100%", padding: "13px", fontSize: 15, opacity: loading ? 0.6 : 1 }}>
+          <button
+            type="submit"
+            disabled={loading}
+            style={{
+              ...G.btn,
+              width: "100%",
+              padding: "13px",
+              fontSize: 15,
+              opacity: loading ? 0.6 : 1,
+            }}
+          >
             {loading ? "Signing in…" : "Sign In"}
           </button>
         </form>
 
-        <p style={{ textAlign: "center", color: G.textMuted, fontSize: 12, marginTop: 20 }}>
+        <p
+          style={{
+            textAlign: "center",
+            color: G.textMuted,
+            fontSize: 12,
+            marginTop: 20,
+          }}
+        >
           No self-registration. Contact your admin to get access.
         </p>
       </div>
@@ -323,47 +522,107 @@ function Sidebar({ user, currentPage, onNavigate, onLogout }) {
   const links = isAdmin ? adminLinks : distLinks;
 
   return (
-    <div style={{
-      width: 240, minHeight: "100vh",
-      background: G.bgCard,
-      borderRight: `1px solid ${G.border}`,
-      display: "flex", flexDirection: "column",
-      fontFamily: "'DM Sans', sans-serif",
-      flexShrink: 0,
-    }}>
+    <div
+      style={{
+        width: 240,
+        minHeight: "100vh",
+        background: G.bgCard,
+        borderRight: `1px solid ${G.border}`,
+        display: "flex",
+        flexDirection: "column",
+        fontFamily: "'DM Sans', sans-serif",
+        flexShrink: 0,
+      }}
+    >
       {/* Brand */}
-      <div style={{ padding: "24px 20px", borderBottom: `1px solid ${G.border}` }}>
+      <div
+        style={{ padding: "24px 20px", borderBottom: `1px solid ${G.border}` }}
+      >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{
-            width: 38, height: 38, borderRadius: 10,
-            background: "linear-gradient(135deg, #e8c547 0%, #b8962a 100%)",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: 18, flexShrink: 0,
-          }}>📊</div>
+          <div
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 10,
+              background: "linear-gradient(135deg, #e8c547 0%, #b8962a 100%)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 18,
+              flexShrink: 0,
+            }}
+          >
+            📊
+          </div>
           <div>
-            <div style={{ color: G.text, fontWeight: 800, fontSize: 15, lineHeight: 1.2 }}>Distributor</div>
-            <div style={{ color: G.accent, fontWeight: 700, fontSize: 13, lineHeight: 1.2 }}>Portal</div>
+            <div
+              style={{
+                color: G.text,
+                fontWeight: 800,
+                fontSize: 15,
+                lineHeight: 1.2,
+              }}
+            >
+              Distributor
+            </div>
+            <div
+              style={{
+                color: G.accent,
+                fontWeight: 700,
+                fontSize: 13,
+                lineHeight: 1.2,
+              }}
+            >
+              Portal
+            </div>
           </div>
         </div>
       </div>
 
       {/* User info */}
-      <div style={{ padding: "16px 20px", borderBottom: `1px solid ${G.border}` }}>
-        <div style={{
-          background: G.accentDim, borderRadius: 10, padding: "12px 14px",
-          border: `1px solid rgba(232,197,71,0.15)`,
-        }}>
-          <div style={{ color: G.text, fontWeight: 700, fontSize: 14, marginBottom: 2 }}>{user.name}</div>
-          <div style={{
-            display: "inline-block",
-            background: isAdmin ? "rgba(74,158,255,0.15)" : "rgba(59,196,122,0.15)",
-            color: isAdmin ? G.info : G.success,
-            fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 20,
-            letterSpacing: 0.5, textTransform: "uppercase",
-          }}>
+      <div
+        style={{ padding: "16px 20px", borderBottom: `1px solid ${G.border}` }}
+      >
+        <div
+          style={{
+            background: G.accentDim,
+            borderRadius: 10,
+            padding: "12px 14px",
+            border: `1px solid rgba(232,197,71,0.15)`,
+          }}
+        >
+          <div
+            style={{
+              color: G.text,
+              fontWeight: 700,
+              fontSize: 14,
+              marginBottom: 2,
+            }}
+          >
+            {user.name}
+          </div>
+          <div
+            style={{
+              display: "inline-block",
+              background: isAdmin
+                ? "rgba(74,158,255,0.15)"
+                : "rgba(59,196,122,0.15)",
+              color: isAdmin ? G.info : G.success,
+              fontSize: 11,
+              fontWeight: 700,
+              padding: "2px 8px",
+              borderRadius: 20,
+              letterSpacing: 0.5,
+              textTransform: "uppercase",
+            }}
+          >
             {isAdmin ? "Admin" : "Distributor"}
           </div>
-          {user.company && <div style={{ color: G.textMuted, fontSize: 12, marginTop: 4 }}>{user.company}</div>}
+          {user.company && (
+            <div style={{ color: G.textMuted, fontSize: 12, marginTop: 4 }}>
+              {user.company}
+            </div>
+          )}
         </div>
       </div>
 
@@ -374,10 +633,17 @@ function Sidebar({ user, currentPage, onNavigate, onLogout }) {
             key={l.key}
             onClick={() => onNavigate(l.key)}
             style={{
-              display: "flex", alignItems: "center", gap: 10,
-              width: "100%", padding: "10px 12px", borderRadius: 9,
-              border: "none", cursor: "pointer", textAlign: "left",
-              fontSize: 14, fontWeight: currentPage === l.key ? 700 : 500,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              width: "100%",
+              padding: "10px 12px",
+              borderRadius: 9,
+              border: "none",
+              cursor: "pointer",
+              textAlign: "left",
+              fontSize: 14,
+              fontWeight: currentPage === l.key ? 700 : 500,
               fontFamily: "'DM Sans', sans-serif",
               background: currentPage === l.key ? G.accentDim : "transparent",
               color: currentPage === l.key ? G.accent : G.textSub,
@@ -393,28 +659,49 @@ function Sidebar({ user, currentPage, onNavigate, onLogout }) {
 
       {/* Logout */}
       <div style={{ padding: "12px 12px", borderTop: `1px solid ${G.border}` }}>
-        <button onClick={onNavigate.bind(null, "settings")} style={{
-          display: "flex", alignItems: "center", gap: 10,
-          width: "100%", padding: "10px 12px", borderRadius: 9,
-          border: "none", cursor: "pointer", textAlign: "left",
-          fontSize: 14, fontWeight: 500,
-          fontFamily: "'DM Sans', sans-serif",
-          background: currentPage === "settings" ? G.accentDim : "transparent",
-          color: currentPage === "settings" ? G.accent : G.textSub,
-          marginBottom: 4,
-        }}>
+        <button
+          onClick={onNavigate.bind(null, "settings")}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            width: "100%",
+            padding: "10px 12px",
+            borderRadius: 9,
+            border: "none",
+            cursor: "pointer",
+            textAlign: "left",
+            fontSize: 14,
+            fontWeight: 500,
+            fontFamily: "'DM Sans', sans-serif",
+            background:
+              currentPage === "settings" ? G.accentDim : "transparent",
+            color: currentPage === "settings" ? G.accent : G.textSub,
+            marginBottom: 4,
+          }}
+        >
           ⚙️ Settings
         </button>
-        <button onClick={onLogout} style={{
-          display: "flex", alignItems: "center", gap: 10,
-          width: "100%", padding: "10px 12px", borderRadius: 9,
-          border: "none", cursor: "pointer", textAlign: "left",
-          fontSize: 14, fontWeight: 500,
-          fontFamily: "'DM Sans', sans-serif",
-          background: "transparent",
-          color: G.textMuted,
-          transition: "all 0.15s",
-        }}>
+        <button
+          onClick={onLogout}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            width: "100%",
+            padding: "10px 12px",
+            borderRadius: 9,
+            border: "none",
+            cursor: "pointer",
+            textAlign: "left",
+            fontSize: 14,
+            fontWeight: 500,
+            fontFamily: "'DM Sans', sans-serif",
+            background: "transparent",
+            color: G.textMuted,
+            transition: "all 0.15s",
+          }}
+        >
           🚪 Sign Out
         </button>
       </div>
@@ -427,17 +714,45 @@ function Sidebar({ user, currentPage, onNavigate, onLogout }) {
 // ─────────────────────────────────────────────
 function StatCard({ icon, label, value, color = G.accent, sub }) {
   return (
-    <div style={{ ...G.card, display: "flex", alignItems: "flex-start", gap: 16 }}>
-      <div style={{
-        width: 46, height: 46, borderRadius: 12,
-        background: `rgba(${color === G.accent ? "232,197,71" : color === G.success ? "59,196,122" : color === G.info ? "74,158,255" : "224,85,85"},0.12)`,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        fontSize: 20, flexShrink: 0,
-      }}>{icon}</div>
+    <div
+      style={{ ...G.card, display: "flex", alignItems: "flex-start", gap: 16 }}
+    >
+      <div
+        style={{
+          width: 46,
+          height: 46,
+          borderRadius: 12,
+          background: `rgba(${color === G.accent ? "232,197,71" : color === G.success ? "59,196,122" : color === G.info ? "74,158,255" : "224,85,85"},0.12)`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 20,
+          flexShrink: 0,
+        }}
+      >
+        {icon}
+      </div>
       <div>
-        <div style={{ color: G.textMuted, fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>{label}</div>
-        <div style={{ color, fontSize: 28, fontWeight: 800, lineHeight: 1 }}>{value}</div>
-        {sub && <div style={{ color: G.textMuted, fontSize: 12, marginTop: 4 }}>{sub}</div>}
+        <div
+          style={{
+            color: G.textMuted,
+            fontSize: 12,
+            fontWeight: 600,
+            textTransform: "uppercase",
+            letterSpacing: 0.5,
+            marginBottom: 4,
+          }}
+        >
+          {label}
+        </div>
+        <div style={{ color, fontSize: 28, fontWeight: 800, lineHeight: 1 }}>
+          {value}
+        </div>
+        {sub && (
+          <div style={{ color: G.textMuted, fontSize: 12, marginTop: 4 }}>
+            {sub}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -447,61 +762,479 @@ function StatCard({ icon, label, value, color = G.accent, sub }) {
 // ADMIN DASHBOARD
 // ─────────────────────────────────────────────
 function AdminDashboard({ onNavigate }) {
-  const [stats, setStats] = useState({ distributors: 0, reports: 0, pending: 0, recent: [] });
+  const [allReports, setAllReports] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [selectedDistributor, setSelectedDistributor] = useState("all");
 
   useEffect(() => {
-    Promise.all([api.get("/distributors"), api.get("/reports")])
-      .then(([dRes, rRes]) => {
-        const reports = rRes.reports || [];
-        setStats({
-          distributors: (dRes.distributors || []).length,
-          reports: reports.length,
-          pending: reports.filter((r) => r.status === "pending").length,
-          recent: reports.slice(0, 5),
-        });
+    let cancelled = false;
+    setLoading(true);
+
+    api.get("/reports")
+      .then(async (rRes) => {
+        const summaries = rRes.reports || [];
+        if (cancelled) return;
+
+        setProgress({ done: 0, total: summaries.length });
+
+        // The list endpoint omits row data — fetch each report fully
+        const results = [];
+        for (const s of summaries) {
+          if (cancelled) return;
+          try {
+            const d = await api.get(`/reports/${s._id}`);
+            results.push(d.report);
+          } catch {
+            results.push(s); // fallback: no row data but at least metadata
+          }
+          setProgress((p) => ({ ...p, done: p.done + 1 }));
+        }
+
+        if (!cancelled) setAllReports(results);
       })
       .catch(console.error)
-      .finally(() => setLoading(false));
+      .finally(() => { if (!cancelled) setLoading(false); });
+
+    return () => { cancelled = true; };
   }, []);
 
-  if (loading) return <LoadingSpinner />;
+  const distributors = Array.from(
+    new Map(
+      allReports
+        .filter((r) => r.distributor)
+        .map((r) => [r.distributor._id, r.distributor])
+    ).values()
+  ).sort((a, b) => a.name.localeCompare(b.name));
+
+  const years = [...new Set(allReports.map((r) => r.year))].sort((a, b) => b - a);
+
+  const filteredReports = allReports.filter((r) => {
+    if (r.month !== selectedMonth || r.year !== selectedYear) return false;
+    if (selectedDistributor !== "all" && r.distributor?._id !== selectedDistributor) return false;
+    return true;
+  });
+
+  // Flatten all rows from filtered reports, normalising whitespace in keys
+  const rows = norm(filteredReports.flatMap((r) => r.data || []));
+
+  // ── KPIs ──────────────────────────────────────
+  const total            = rows.length;
+  const activeCount      = rows.filter(isActive).length;
+  const storageCount     = rows.filter((r) => String(r["Status"] || "").toLowerCase().trim() === "storage").length;
+  const contractCount    = rows.filter((r) => isYes(r, "Service contract")).length;
+  const tlaCount         = rows.filter((r) => isYes(r, "TLA connection")).length;
+  const capCount         = rows.filter((r) => isYes(r, "With cap-piercing")).length;
+
+  // ── Chart data ────────────────────────────────
+
+  const monthlyTrend = Array.from({ length: 12 }, (_, i) => {
+    const m = i + 1;
+    const mRows = norm(
+      allReports
+        .filter((r) => {
+          if (r.year !== selectedYear || r.month !== m) return false;
+          if (selectedDistributor !== "all" && r.distributor?._id !== selectedDistributor) return false;
+          return true;
+        })
+        .flatMap((r) => r.data || [])
+    );
+    return {
+      name: MONTH_NAMES[i].slice(0, 3),
+      Total: mRows.length,
+      Active: mRows.filter(isActive).length,
+      Storage: mRows.filter((r) => String(r["Status"] || "").toLowerCase().trim() === "storage").length,
+    };
+  });
+
+  // Product group — handle trailing space in column name
+  const pgKey = rows.length && rows[0]["Product group "] !== undefined ? "Product group " : "Product group";
+  const byProductGroup = toChartData(countBy(rows, pgKey));
+
+  const statusMap = rows.reduce((acc, r) => {
+    const raw = String(r["Status"] || "Unknown").trim();
+    const label = raw.toLowerCase().includes("actice") || raw.toLowerCase().includes("active")
+      ? "Active"
+      : raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+    acc[label] = (acc[label] || 0) + 1;
+    return acc;
+  }, {});
+  const byStatus = toChartData(statusMap);
+
+  const byCity = toChartData(countBy(rows, "City")).slice(0, 12);
+
+  const capData = [
+    { name: "Cap-Piercing", value: capCount },
+    { name: "Standard", value: total - capCount },
+  ].filter((d) => d.value > 0);
+
+  const contractData = [
+    { name: "With Contract", value: contractCount },
+    { name: "No Contract", value: total - contractCount },
+  ].filter((d) => d.value > 0);
+
+  const tlaData = [
+    { name: "TLA Connected", value: tlaCount },
+    { name: "No TLA", value: total - tlaCount },
+  ].filter((d) => d.value > 0);
+
+  const tlaRows = rows.filter((r) => isYes(r, "TLA connection"));
+  const byTLASupplier = toChartData(countBy(tlaRows, "TLA Supplier")).slice(0, 8);
+
+  const byPMFreq = toChartData(countBy(rows, "PM Frequency"));
+
+  const byModel = toChartData(countBy(rows, "Instrument")).slice(0, 10);
+
+  const bySoftware = toChartData(countBy(rows, "Software Version Instrument")).slice(0, 10);
+
+  const byOwnership = toChartData(countBy(rows, "Instrument ownership"));
+
+  const byDistributor = filteredReports.map((r) => {
+    const rr = norm(r.data || []);
+    return {
+      name: r.distributor?.name || "Unknown",
+      Total: rr.length,
+      Active: rr.filter(isActive).length,
+      "In Storage": rr.filter((x) => String(x["Status"] || "").toLowerCase().trim() === "storage").length,
+    };
+  });
+
+  // ─────────────────────────────────────────────
+
+  if (loading) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "80px 0", gap: 16 }}>
+        <div style={{
+          width: 40, height: 40, borderRadius: "50%",
+          border: "3px solid #2a2a50", borderTopColor: "#e8c547",
+          animation: "spin 0.8s linear infinite",
+        }} />
+        {progress.total > 0 && (
+          <div style={{ color: "#7b7ea8", fontSize: 14, fontFamily: "'DM Sans', sans-serif" }}>
+            Loading report data… {progress.done} / {progress.total}
+          </div>
+        )}
+        {progress.total > 0 && (
+          <div style={{ width: 200, height: 4, background: "#2a2a50", borderRadius: 2, overflow: "hidden" }}>
+            <div style={{
+              width: `${(progress.done / progress.total) * 100}%`,
+              height: "100%", background: "#e8c547", borderRadius: 2,
+              transition: "width 0.3s ease",
+            }} />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const noData = rows.length === 0;
 
   return (
-    <div>
-      <PageHeader title="Dashboard" subtitle="Overview of your distributor network" />
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16, marginBottom: 28 }}>
-        <StatCard icon="👥" label="Distributors" value={stats.distributors} />
-        <StatCard icon="📋" label="Total Reports" value={stats.reports} color={G.info} />
-        <StatCard icon="⏳" label="Pending Review" value={stats.pending} color={G.danger} />
-        <StatCard icon="✅" label="Reviewed" value={stats.reports - stats.pending} color={G.success} />
+    <div style={{ fontFamily: "'DM Sans', sans-serif" }}>
+      <PageHeader title="Dashboard" subtitle="Admin overview of the distributor network" />
+
+      {/* FILTERS */}
+      <div style={{
+        display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 24, alignItems: "center",
+        background: "#13132b", border: "1px solid #2a2a50", borderRadius: 12, padding: "16px 20px",
+      }}>
+        <span style={{ color: "#7b7ea8", fontSize: 13, fontWeight: 600 }}>Filters:</span>
+
+        <select value={selectedMonth} onChange={(e) => setSelectedMonth(Number(e.target.value))}
+          style={{ background: "#0d0d1a", border: "1px solid #2a2a50", borderRadius: 8, color: "#eef0f8", padding: "8px 12px", fontSize: 14, fontFamily: "'DM Sans', sans-serif", cursor: "pointer" }}>
+          {MONTH_NAMES.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
+        </select>
+
+        <select value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))}
+          style={{ background: "#0d0d1a", border: "1px solid #2a2a50", borderRadius: 8, color: "#eef0f8", padding: "8px 12px", fontSize: 14, fontFamily: "'DM Sans', sans-serif", cursor: "pointer" }}>
+          {(years.length ? years : [new Date().getFullYear()]).map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
+
+        <select value={selectedDistributor} onChange={(e) => setSelectedDistributor(e.target.value)}
+          style={{ background: "#0d0d1a", border: "1px solid #2a2a50", borderRadius: 8, color: "#eef0f8", padding: "8px 12px", fontSize: 14, fontFamily: "'DM Sans', sans-serif", cursor: "pointer", minWidth: 200 }}>
+          <option value="all">All Distributors</option>
+          {distributors.map((d) => <option key={d._id} value={d._id}>{d.name}</option>)}
+        </select>
+
+        <div style={{ marginLeft: "auto", color: "#7b7ea8", fontSize: 13 }}>
+          Showing: <strong style={{ color: "#e8c547" }}>{MONTH_NAMES[selectedMonth - 1]} {selectedYear}</strong>
+          {selectedDistributor !== "all" && (
+            <> · <strong style={{ color: "#e8c547" }}>
+              {distributors.find((d) => d._id === selectedDistributor)?.name}
+            </strong></>
+          )}
+        </div>
       </div>
 
-      <div style={G.card}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h3 style={{ color: G.text, margin: 0, fontSize: 16, fontWeight: 700 }}>Recent Reports</h3>
-          <button onClick={() => onNavigate("reports")} style={{ ...G.btnGhost, padding: "6px 14px", fontSize: 13 }}>View All</button>
+      {/* KPI CARDS */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14, marginBottom: 24 }}>
+        <StatCard icon="🔬" label="Total Instruments" value={total} />
+        <StatCard icon="✅" label="Active" value={activeCount} color={G.success} />
+        <StatCard icon="📦" label="In Storage" value={storageCount} color={G.danger} />
+        <StatCard icon="📋" label="Service Contracts" value={contractCount} color={G.info}
+          sub={`${total ? Math.round((contractCount / total) * 100) : 0}% coverage`} />
+        <StatCard icon="🔗" label="TLA Connected" value={tlaCount} color="#a855f7"
+          sub={`${total ? Math.round((tlaCount / total) * 100) : 0}% connected`} />
+        <StatCard icon="💉" label="Cap-Piercing" value={capCount} color="#f97316"
+          sub={`${total ? Math.round((capCount / total) * 100) : 0}% of fleet`} />
+      </div>
+
+      {noData ? (
+        <div style={{ background: "#13132b", border: "1px solid #2a2a50", borderRadius: 14, padding: "60px 20px", textAlign: "center" }}>
+          <div style={{ fontSize: 48, marginBottom: 12, opacity: 0.3 }}>📊</div>
+          <div style={{ color: "#7b7ea8", fontSize: 15, marginBottom: 8 }}>
+            No report data for {MONTH_NAMES[selectedMonth - 1]} {selectedYear}
+          </div>
+          <div style={{ color: "#4a4a6a", fontSize: 13 }}>Reports must be uploaded by distributors for this period.</div>
         </div>
-        {stats.recent.length === 0 ? (
-          <EmptyState message="No reports uploaded yet" />
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18 }}>
+
+          {/* 1. Trend */}
+          <ChartCard title="Instrument Trend" subtitle={`All 12 months of ${selectedYear}`} span={2}>
+            <ResponsiveContainer width="100%" height={240}>
+              <LineChart data={monthlyTrend}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#2a2a50" />
+                <XAxis dataKey="name" stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#7b7ea8" }} />
+                <YAxis stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#7b7ea8" }} allowDecimals={false} />
+                <Tooltip content={<ChartTooltip />} />
+                <Legend wrapperStyle={{ fontSize: 13, color: "#a0a3c4" }} />
+                <Line type="monotone" dataKey="Total" stroke="#e8c547" strokeWidth={2} dot={{ fill: "#e8c547", r: 4 }} />
+                <Line type="monotone" dataKey="Active" stroke="#3bc47a" strokeWidth={2} dot={{ fill: "#3bc47a", r: 4 }} />
+                <Line type="monotone" dataKey="Storage" stroke="#e05555" strokeWidth={2} dot={{ fill: "#e05555", r: 4 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 2. Product Group */}
+          <ChartCard title="Instruments by Product Group" subtitle="Fleet breakdown by product line">
+            <ResponsiveContainer width="100%" height={250}>
+              <BarChart data={byProductGroup} layout="vertical">
+                <CartesianGrid strokeDasharray="3 3" stroke="#2a2a50" horizontal={false} />
+                <XAxis type="number" stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#7b7ea8" }} allowDecimals={false} />
+                <YAxis dataKey="name" type="category" width={115} stroke="#7b7ea8" tick={{ fontSize: 11, fill: "#a0a3c4" }} />
+                <Tooltip content={<ChartTooltip />} />
+                <Bar dataKey="value" name="Instruments" radius={[0, 4, 4, 0]}>
+                  {byProductGroup.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 3. Status */}
+          <ChartCard title="Fleet Status" subtitle="Active vs Storage and other statuses">
+            <ResponsiveContainer width="100%" height={250}>
+              <PieChart>
+                <Pie data={byStatus} cx="50%" cy="45%" outerRadius={90} dataKey="value"
+                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  labelLine={{ stroke: "#2a2a50" }}>
+                  {byStatus.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+                </Pie>
+                <Tooltip content={<ChartTooltip />} />
+                <Legend wrapperStyle={{ fontSize: 12, color: "#a0a3c4" }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 4. Cities */}
+          <ChartCard title="Top Cities by Instrument Count" subtitle="Geographic distribution" span={2}>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={byCity}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#2a2a50" />
+                <XAxis dataKey="name" stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#a0a3c4" }} />
+                <YAxis stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#7b7ea8" }} allowDecimals={false} />
+                <Tooltip content={<ChartTooltip />} />
+                <Bar dataKey="value" name="Instruments" radius={[4, 4, 0, 0]}>
+                  {byCity.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 5. Cap-piercing */}
+          <ChartCard title="Cap-Piercing Capability" subtitle="Share of cap-piercing enabled instruments">
+            <ResponsiveContainer width="100%" height={220}>
+              <PieChart>
+                <Pie data={capData} cx="50%" cy="50%" innerRadius={60} outerRadius={85} dataKey="value" paddingAngle={3}>
+                  <Cell fill="#f97316" />
+                  <Cell fill="#2a2a50" />
+                </Pie>
+                <Tooltip content={<ChartTooltip />} />
+                <Legend wrapperStyle={{ fontSize: 12, color: "#a0a3c4" }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 6. Service Contract */}
+          <ChartCard title="Service Contract Coverage" subtitle="Instruments with active service contracts">
+            <ResponsiveContainer width="100%" height={220}>
+              <PieChart>
+                <Pie data={contractData} cx="50%" cy="50%" innerRadius={60} outerRadius={85} dataKey="value" paddingAngle={3}>
+                  <Cell fill="#3bc47a" />
+                  <Cell fill="#2a2a50" />
+                </Pie>
+                <Tooltip content={<ChartTooltip />} />
+                <Legend wrapperStyle={{ fontSize: 12, color: "#a0a3c4" }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 7. TLA */}
+          <ChartCard title="TLA Connection Status" subtitle="Connected vs not connected to lab automation">
+            <ResponsiveContainer width="100%" height={220}>
+              <PieChart>
+                <Pie data={tlaData} cx="50%" cy="50%" innerRadius={60} outerRadius={85} dataKey="value" paddingAngle={3}>
+                  <Cell fill="#a855f7" />
+                  <Cell fill="#2a2a50" />
+                </Pie>
+                <Tooltip content={<ChartTooltip />} />
+                <Legend wrapperStyle={{ fontSize: 12, color: "#a0a3c4" }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 8. TLA Suppliers */}
+          {byTLASupplier.length > 0 && (
+            <ChartCard title="TLA Suppliers" subtitle="Which lab automation systems are connected">
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart data={byTLASupplier} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" stroke="#2a2a50" horizontal={false} />
+                  <XAxis type="number" stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#7b7ea8" }} allowDecimals={false} />
+                  <YAxis dataKey="name" type="category" width={135} stroke="#7b7ea8" tick={{ fontSize: 11, fill: "#a0a3c4" }} />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Bar dataKey="value" name="Instruments" radius={[0, 4, 4, 0]}>
+                    {byTLASupplier.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          )}
+
+          {/* 9. PM Frequency */}
+          <ChartCard title="PM Frequency Distribution" subtitle="Preventive maintenance visits per year">
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={byPMFreq}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#2a2a50" />
+                <XAxis dataKey="name" stroke="#7b7ea8" tick={{ fontSize: 13, fill: "#a0a3c4" }} />
+                <YAxis stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#7b7ea8" }} allowDecimals={false} />
+                <Tooltip content={<ChartTooltip />} />
+                <Bar dataKey="value" name="Instruments" fill="#4a9eff" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 10. Models */}
+          <ChartCard title="Instrument Models" subtitle="Top 10 instrument types in fleet" span={2}>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={byModel} layout="vertical">
+                <CartesianGrid strokeDasharray="3 3" stroke="#2a2a50" horizontal={false} />
+                <XAxis type="number" stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#7b7ea8" }} allowDecimals={false} />
+                <YAxis dataKey="name" type="category" width={215} stroke="#7b7ea8" tick={{ fontSize: 11, fill: "#a0a3c4" }} />
+                <Tooltip content={<ChartTooltip />} />
+                <Bar dataKey="value" name="Count" radius={[0, 4, 4, 0]}>
+                  {byModel.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 11. Software Versions */}
+          <ChartCard title="Software Version Distribution" subtitle="Fleet software version breakdown" span={2}>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={bySoftware}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#2a2a50" />
+                <XAxis dataKey="name" stroke="#7b7ea8" tick={{ fontSize: 11, fill: "#a0a3c4" }} angle={-20} textAnchor="end" height={55} />
+                <YAxis stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#7b7ea8" }} allowDecimals={false} />
+                <Tooltip content={<ChartTooltip />} />
+                <Bar dataKey="value" name="Instruments" fill="#06b6d4" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 12. Ownership */}
+          <ChartCard title="Instrument Ownership" subtitle="Customer-owned vs Distributor-owned">
+            <ResponsiveContainer width="100%" height={220}>
+              <PieChart>
+                <Pie data={byOwnership} cx="50%" cy="50%" outerRadius={85} dataKey="value"
+                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine>
+                  {byOwnership.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+                </Pie>
+                <Tooltip content={<ChartTooltip />} />
+                <Legend wrapperStyle={{ fontSize: 12, color: "#a0a3c4" }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          {/* 13. Per-distributor (only when All selected and >1 distributor) */}
+          {selectedDistributor === "all" && byDistributor.length > 1 && (
+            <ChartCard title="Instruments per Distributor" subtitle="Total, Active and Storage by distributor" span={2}>
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={byDistributor}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#2a2a50" />
+                  <XAxis dataKey="name" stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#a0a3c4" }} />
+                  <YAxis stroke="#7b7ea8" tick={{ fontSize: 12, fill: "#7b7ea8" }} allowDecimals={false} />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Legend wrapperStyle={{ fontSize: 12, color: "#a0a3c4" }} />
+                  <Bar dataKey="Total" fill="#e8c547" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Active" fill="#3bc47a" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="In Storage" fill="#e05555" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          )}
+
+        </div>
+      )}
+
+      {/* REPORTS TABLE */}
+      <div style={{ background: "#13132b", border: "1px solid #2a2a50", borderRadius: 14, padding: 24, marginTop: 18 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <h3 style={{ color: "#eef0f8", margin: 0, fontSize: 16, fontWeight: 700 }}>
+            Reports This Period
+            {filteredReports.length > 0 && (
+              <span style={{ color: "#7b7ea8", fontWeight: 400, fontSize: 13, marginLeft: 8 }}>
+                ({filteredReports.length} report{filteredReports.length !== 1 ? "s" : ""})
+              </span>
+            )}
+          </h3>
+          <button onClick={() => onNavigate("reports")} style={{
+            background: "transparent", color: "#e8c547", border: "1px solid rgba(232,197,71,0.4)",
+            borderRadius: 8, padding: "6px 14px", fontSize: 13, fontWeight: 600,
+            cursor: "pointer", fontFamily: "'DM Sans', sans-serif",
+          }}>View All</button>
+        </div>
+        {filteredReports.length === 0 ? (
+          <div style={{ textAlign: "center", padding: "30px 0", color: "#7b7ea8", fontSize: 14 }}>
+            No reports for {MONTH_NAMES[selectedMonth - 1]} {selectedYear}
+          </div>
         ) : (
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead>
               <tr>
-                {["Distributor","Report","Period","Rows","Status","Date"].map(h => (
-                  <th key={h} style={{ textAlign: "left", padding: "8px 12px", color: G.textMuted, fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, borderBottom: `1px solid ${G.border}` }}>{h}</th>
+                {["Distributor", "Title", "Period", "Rows", "Status", "Uploaded"].map((h) => (
+                  <th key={h} style={{ textAlign: "left", padding: "8px 12px", color: "#7b7ea8", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, borderBottom: "1px solid #2a2a50" }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {stats.recent.map((r) => (
-                <tr key={r._id} style={{ borderBottom: `1px solid ${G.border}` }}>
-                  <td style={{ padding: "12px", color: G.text, fontSize: 14 }}>{r.distributor?.name}</td>
-                  <td style={{ padding: "12px", color: G.text, fontSize: 14, fontWeight: 600 }}>{r.title}</td>
-                  <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>{MONTH_NAMES[r.month - 1]} {r.year}</td>
-                  <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>{r.rowCount}</td>
-                  <td style={{ padding: "12px" }}><StatusBadge status={r.status} /></td>
-                  <td style={{ padding: "12px", color: G.textMuted, fontSize: 13 }}>{new Date(r.createdAt).toLocaleDateString()}</td>
+              {filteredReports.map((r) => (
+                <tr key={r._id} style={{ borderBottom: "1px solid #2a2a50" }}>
+                  <td style={{ padding: "12px", color: "#eef0f8", fontSize: 14 }}>{r.distributor?.name}</td>
+                  <td style={{ padding: "12px", color: "#eef0f8", fontSize: 14, fontWeight: 600 }}>{r.title}</td>
+                  <td style={{ padding: "12px", color: "#a0a3c4", fontSize: 14 }}>{MONTH_NAMES[r.month - 1]} {r.year}</td>
+                  <td style={{ padding: "12px", color: "#a0a3c4", fontSize: 14 }}>{r.rowCount}</td>
+                  <td style={{ padding: "12px" }}>
+                    <span style={{
+                      fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 20,
+                      background: r.status === "approved" ? "rgba(59,196,122,0.12)" : r.status === "reviewed" ? "rgba(74,158,255,0.12)" : "rgba(224,85,85,0.12)",
+                      color: r.status === "approved" ? "#3bc47a" : r.status === "reviewed" ? "#4a9eff" : "#e05555",
+                    }}>
+                      {r.status.charAt(0).toUpperCase() + r.status.slice(1)}
+                    </span>
+                  </td>
+                  <td style={{ padding: "12px", color: "#7b7ea8", fontSize: 13 }}>{new Date(r.createdAt).toLocaleDateString()}</td>
                 </tr>
               ))}
             </tbody>
@@ -520,29 +1253,78 @@ function DistributorDashboard({ user, onNavigate }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get("/reports").then((d) => setReports(d.reports || [])).catch(console.error).finally(() => setLoading(false));
+    api
+      .get("/reports")
+      .then((d) => setReports(d.reports || []))
+      .catch(console.error)
+      .finally(() => setLoading(false));
   }, []);
 
   if (loading) return <LoadingSpinner />;
 
   return (
     <div>
-      <PageHeader title={`Welcome, ${user.name}`} subtitle="Manage and upload your monthly reports" />
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16, marginBottom: 28 }}>
+      <PageHeader
+        title={`Welcome, ${user.name}`}
+        subtitle="Manage and upload your monthly reports"
+      />
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+          gap: 16,
+          marginBottom: 28,
+        }}
+      >
         <StatCard icon="📋" label="Total Reports" value={reports.length} />
-        <StatCard icon="⏳" label="Pending Review" value={reports.filter((r) => r.status === "pending").length} color={G.danger} />
-        <StatCard icon="✅" label="Approved" value={reports.filter((r) => r.status === "approved").length} color={G.success} />
+        <StatCard
+          icon="⏳"
+          label="Pending Review"
+          value={reports.filter((r) => r.status === "pending").length}
+          color={G.danger}
+        />
+        <StatCard
+          icon="✅"
+          label="Approved"
+          value={reports.filter((r) => r.status === "approved").length}
+          color={G.success}
+        />
       </div>
 
       <div style={G.card}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h3 style={{ color: G.text, margin: 0, fontSize: 16, fontWeight: 700 }}>Recent Uploads</h3>
-          <button onClick={() => onNavigate("upload")} style={{ ...G.btn, padding: "8px 18px", fontSize: 13 }}>+ Upload Report</button>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 16,
+          }}
+        >
+          <h3
+            style={{ color: G.text, margin: 0, fontSize: 16, fontWeight: 700 }}
+          >
+            Recent Uploads
+          </h3>
+          <button
+            onClick={() => onNavigate("upload")}
+            style={{ ...G.btn, padding: "8px 18px", fontSize: 13 }}
+          >
+            + Upload Report
+          </button>
         </div>
         {reports.length === 0 ? (
-          <EmptyState message="No reports uploaded yet" action={{ label: "Upload First Report", onClick: () => onNavigate("upload") }} />
+          <EmptyState
+            message="No reports uploaded yet"
+            action={{
+              label: "Upload First Report",
+              onClick: () => onNavigate("upload"),
+            }}
+          />
         ) : (
-          <ReportListTable reports={reports.slice(0, 5)} onView={(id) => onNavigate("viewreport", id)} />
+          <ReportListTable
+            reports={reports.slice(0, 5)}
+            onView={(id) => onNavigate("viewreport", id)}
+          />
         )}
       </div>
     </div>
@@ -557,18 +1339,26 @@ function DistributorsPage() {
   const [distributors, setDistributors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({ name: "", email: "", company: "", phone: "" });
+  const [formData, setFormData] = useState({
+    name: "",
+    email: "",
+    company: "",
+    phone: "",
+  });
   const [submitting, setSubmitting] = useState(false);
   const [createdCreds, setCreatedCreds] = useState(null);
 
   const load = () => {
-    api.get("/distributors")
+    api
+      .get("/distributors")
       .then((d) => setDistributors(d.distributors || []))
       .catch((e) => toast(e.message, "error"))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+  }, []);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -577,7 +1367,10 @@ function DistributorsPage() {
       const res = await api.post("/distributors", formData);
       toast(`Distributor ${res.distributor.name} created!`);
       if (!res.emailSent && res.tempPassword) {
-        setCreatedCreds({ email: res.distributor.email, password: res.tempPassword });
+        setCreatedCreds({
+          email: res.distributor.email,
+          password: res.tempPassword,
+        });
       }
       setFormData({ name: "", email: "", company: "", phone: "" });
       setShowForm(false);
@@ -600,7 +1393,8 @@ function DistributorsPage() {
   };
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`Delete distributor "${name}"? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete distributor "${name}"? This cannot be undone.`))
+      return;
     try {
       await api.del(`/distributors/${id}`);
       toast("Distributor deleted");
@@ -614,7 +1408,11 @@ function DistributorsPage() {
     try {
       const res = await api.post(`/distributors/${id}/reset-password`, {});
       if (!res.emailSent && res.tempPassword) {
-        setCreatedCreds({ email: "", password: res.tempPassword, note: "Password reset" });
+        setCreatedCreds({
+          email: "",
+          password: res.tempPassword,
+          note: "Password reset",
+        });
       } else {
         toast("Password reset and sent via email");
       }
@@ -627,47 +1425,148 @@ function DistributorsPage() {
 
   return (
     <div>
-      <PageHeader title="Distributors" subtitle={`${distributors.length} distributor accounts`}>
-        <button onClick={() => setShowForm(true)} style={G.btn}>+ New Distributor</button>
+      <PageHeader
+        title="Distributors"
+        subtitle={`${distributors.length} distributor accounts`}
+      >
+        <button onClick={() => setShowForm(true)} style={G.btn}>
+          + New Distributor
+        </button>
       </PageHeader>
 
       {/* Credential display modal */}
       {createdCreds && (
-        <div style={{
-          position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 1000,
-          display: "flex", alignItems: "center", justifyContent: "center",
-        }}>
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.7)",
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
           <div style={{ ...G.card, maxWidth: 440, width: "90%", padding: 32 }}>
-            <h3 style={{ color: G.text, margin: "0 0 8px" }}>⚠️ Email Not Sent</h3>
+            <h3 style={{ color: G.text, margin: "0 0 8px" }}>
+              ⚠️ Email Not Sent
+            </h3>
             <p style={{ color: G.textSub, fontSize: 14, margin: "0 0 20px" }}>
-              {createdCreds.note || "Account created but email delivery failed. Share these credentials manually:"}
+              {createdCreds.note ||
+                "Account created but email delivery failed. Share these credentials manually:"}
             </p>
-            {createdCreds.email && <div style={{ color: G.textSub, marginBottom: 8 }}>Email: <strong style={{ color: G.text }}>{createdCreds.email}</strong></div>}
-            <div style={{ color: G.textSub, marginBottom: 20 }}>Password: <span style={{ fontFamily: "monospace", background: G.bg, padding: "4px 10px", borderRadius: 6, color: G.accent, fontSize: 15 }}>{createdCreds.password}</span></div>
-            <button onClick={() => setCreatedCreds(null)} style={G.btn}>Done</button>
+            {createdCreds.email && (
+              <div style={{ color: G.textSub, marginBottom: 8 }}>
+                Email:{" "}
+                <strong style={{ color: G.text }}>{createdCreds.email}</strong>
+              </div>
+            )}
+            <div style={{ color: G.textSub, marginBottom: 20 }}>
+              Password:{" "}
+              <span
+                style={{
+                  fontFamily: "monospace",
+                  background: G.bg,
+                  padding: "4px 10px",
+                  borderRadius: 6,
+                  color: G.accent,
+                  fontSize: 15,
+                }}
+              >
+                {createdCreds.password}
+              </span>
+            </div>
+            <button onClick={() => setCreatedCreds(null)} style={G.btn}>
+              Done
+            </button>
           </div>
         </div>
       )}
 
       {/* Create form modal */}
       {showForm && (
-        <div style={{
-          position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 1000,
-          display: "flex", alignItems: "center", justifyContent: "center",
-        }}>
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.7)",
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
           <div style={{ ...G.card, maxWidth: 480, width: "90%", padding: 32 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 24,
+              }}
+            >
               <h3 style={{ color: G.text, margin: 0 }}>Create Distributor</h3>
-              <button onClick={() => setShowForm(false)} style={{ background: "none", border: "none", color: G.textMuted, cursor: "pointer", fontSize: 20 }}>✕</button>
+              <button
+                onClick={() => setShowForm(false)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: G.textMuted,
+                  cursor: "pointer",
+                  fontSize: 20,
+                }}
+              >
+                ✕
+              </button>
             </div>
             <form onSubmit={handleCreate}>
-              <FormField label="Full Name *" value={formData.name} onChange={(v) => setFormData({ ...formData, name: v })} placeholder="John Doe" required />
-              <FormField label="Email Address *" type="email" value={formData.email} onChange={(v) => setFormData({ ...formData, email: v })} placeholder="john@company.com" required />
-              <FormField label="Company" value={formData.company} onChange={(v) => setFormData({ ...formData, company: v })} placeholder="Company name" />
-              <FormField label="Phone" value={formData.phone} onChange={(v) => setFormData({ ...formData, phone: v })} placeholder="+1 234 567 8900" />
-              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 24 }}>
-                <button type="button" onClick={() => setShowForm(false)} style={G.btnGhost}>Cancel</button>
-                <button type="submit" disabled={submitting} style={{ ...G.btn, opacity: submitting ? 0.6 : 1 }}>
+              <FormField
+                label="Full Name *"
+                value={formData.name}
+                onChange={(v) => setFormData({ ...formData, name: v })}
+                placeholder="John Doe"
+                required
+              />
+              <FormField
+                label="Email Address *"
+                type="email"
+                value={formData.email}
+                onChange={(v) => setFormData({ ...formData, email: v })}
+                placeholder="john@company.com"
+                required
+              />
+              <FormField
+                label="Company"
+                value={formData.company}
+                onChange={(v) => setFormData({ ...formData, company: v })}
+                placeholder="Company name"
+              />
+              <FormField
+                label="Phone"
+                value={formData.phone}
+                onChange={(v) => setFormData({ ...formData, phone: v })}
+                placeholder="+1 234 567 8900"
+              />
+              <div
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  justifyContent: "flex-end",
+                  marginTop: 24,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setShowForm(false)}
+                  style={G.btnGhost}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  style={{ ...G.btn, opacity: submitting ? 0.6 : 1 }}
+                >
                   {submitting ? "Creating…" : "Create & Send Credentials"}
                 </button>
               </div>
@@ -677,41 +1576,138 @@ function DistributorsPage() {
       )}
 
       {distributors.length === 0 ? (
-        <EmptyState message="No distributors yet" action={{ label: "Create First Distributor", onClick: () => setShowForm(true) }} />
+        <EmptyState
+          message="No distributors yet"
+          action={{
+            label: "Create First Distributor",
+            onClick: () => setShowForm(true),
+          }}
+        />
       ) : (
         <div style={G.card}>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead>
               <tr>
-                {["Name","Email","Company","Phone","Status","Joined","Actions"].map(h => (
-                  <th key={h} style={{ textAlign: "left", padding: "10px 12px", color: G.textMuted, fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, borderBottom: `1px solid ${G.border}` }}>{h}</th>
+                {[
+                  "Name",
+                  "Email",
+                  "Company",
+                  "Phone",
+                  "Status",
+                  "Joined",
+                  "Actions",
+                ].map((h) => (
+                  <th
+                    key={h}
+                    style={{
+                      textAlign: "left",
+                      padding: "10px 12px",
+                      color: G.textMuted,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      textTransform: "uppercase",
+                      letterSpacing: 0.5,
+                      borderBottom: `1px solid ${G.border}`,
+                    }}
+                  >
+                    {h}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {distributors.map((d) => (
-                <tr key={d._id} style={{ borderBottom: `1px solid ${G.border}` }}>
-                  <td style={{ padding: "12px", color: G.text, fontWeight: 600, fontSize: 14 }}>{d.name}</td>
-                  <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>{d.email}</td>
-                  <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>{d.company || "—"}</td>
-                  <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>{d.phone || "—"}</td>
-                  <td style={{ padding: "12px" }}>
-                    <span style={{
-                      fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 20,
-                      background: d.isActive ? "rgba(59,196,122,0.12)" : "rgba(224,85,85,0.12)",
-                      color: d.isActive ? G.success : G.danger,
-                    }}>{d.isActive ? "Active" : "Inactive"}</span>
+                <tr
+                  key={d._id}
+                  style={{ borderBottom: `1px solid ${G.border}` }}
+                >
+                  <td
+                    style={{
+                      padding: "12px",
+                      color: G.text,
+                      fontWeight: 600,
+                      fontSize: 14,
+                    }}
+                  >
+                    {d.name}
                   </td>
-                  <td style={{ padding: "12px", color: G.textMuted, fontSize: 13 }}>{new Date(d.createdAt).toLocaleDateString()}</td>
+                  <td
+                    style={{ padding: "12px", color: G.textSub, fontSize: 14 }}
+                  >
+                    {d.email}
+                  </td>
+                  <td
+                    style={{ padding: "12px", color: G.textSub, fontSize: 14 }}
+                  >
+                    {d.company || "—"}
+                  </td>
+                  <td
+                    style={{ padding: "12px", color: G.textSub, fontSize: 14 }}
+                  >
+                    {d.phone || "—"}
+                  </td>
+                  <td style={{ padding: "12px" }}>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 700,
+                        padding: "3px 10px",
+                        borderRadius: 20,
+                        background: d.isActive
+                          ? "rgba(59,196,122,0.12)"
+                          : "rgba(224,85,85,0.12)",
+                        color: d.isActive ? G.success : G.danger,
+                      }}
+                    >
+                      {d.isActive ? "Active" : "Inactive"}
+                    </span>
+                  </td>
+                  <td
+                    style={{
+                      padding: "12px",
+                      color: G.textMuted,
+                      fontSize: 13,
+                    }}
+                  >
+                    {new Date(d.createdAt).toLocaleDateString()}
+                  </td>
                   <td style={{ padding: "12px" }}>
                     <div style={{ display: "flex", gap: 6 }}>
-                      <button onClick={() => handleToggleActive(d)} style={{ ...G.btnGhost, padding: "5px 12px", fontSize: 12 }}>
+                      <button
+                        onClick={() => handleToggleActive(d)}
+                        style={{
+                          ...G.btnGhost,
+                          padding: "5px 12px",
+                          fontSize: 12,
+                        }}
+                      >
                         {d.isActive ? "Deactivate" : "Activate"}
                       </button>
-                      <button onClick={() => handleResetPassword(d._id)} style={{ background: "rgba(74,158,255,0.1)", border: "1px solid rgba(74,158,255,0.3)", color: G.info, borderRadius: 6, padding: "5px 10px", fontSize: 12, cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}>
+                      <button
+                        onClick={() => handleResetPassword(d._id)}
+                        style={{
+                          background: "rgba(74,158,255,0.1)",
+                          border: "1px solid rgba(74,158,255,0.3)",
+                          color: G.info,
+                          borderRadius: 6,
+                          padding: "5px 10px",
+                          fontSize: 12,
+                          cursor: "pointer",
+                          fontFamily: "'DM Sans', sans-serif",
+                        }}
+                      >
                         Reset PW
                       </button>
-                      <button onClick={() => handleDelete(d._id, d.name)} style={{ ...G.btnDanger, padding: "5px 10px", fontSize: 12 }}>✕</button>
+                      <button
+                        onClick={() => handleDelete(d._id, d.name)}
+                        style={{
+                          ...G.btnDanger,
+                          padding: "5px 10px",
+                          fontSize: 12,
+                        }}
+                      >
+                        ✕
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -731,22 +1727,32 @@ function ReportsPage({ currentUser, onViewReport }) {
   const toast = useToast();
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState({ search: "", status: "", distributor: "" });
+  const [filter, setFilter] = useState({
+    search: "",
+    status: "",
+    distributor: "",
+  });
 
   const load = () => {
-    api.get("/reports")
+    api
+      .get("/reports")
       .then((d) => setReports(d.reports || []))
       .catch((e) => toast(e.message, "error"))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+  }, []);
 
   const filtered = reports.filter((r) => {
     if (filter.status && r.status !== filter.status) return false;
     if (filter.search) {
       const q = filter.search.toLowerCase();
-      return r.title.toLowerCase().includes(q) || r.distributor?.name?.toLowerCase().includes(q);
+      return (
+        r.title.toLowerCase().includes(q) ||
+        r.distributor?.name?.toLowerCase().includes(q)
+      );
     }
     return true;
   });
@@ -764,7 +1770,10 @@ function ReportsPage({ currentUser, onViewReport }) {
 
   const handleExport = async (r) => {
     try {
-      await api.downloadExport(`/reports/${r._id}/export`, `${r.title}_${MONTH_NAMES[r.month-1]}_${r.year}.xlsx`);
+      await api.downloadExport(
+        `/reports/${r._id}/export`,
+        `${r.title}_${MONTH_NAMES[r.month - 1]}_${r.year}.xlsx`,
+      );
     } catch (err) {
       toast(err.message, "error");
     }
@@ -774,7 +1783,10 @@ function ReportsPage({ currentUser, onViewReport }) {
 
   return (
     <div>
-      <PageHeader title={currentUser.role === "admin" ? "All Reports" : "My Reports"} subtitle={`${reports.length} total reports`} />
+      <PageHeader
+        title={currentUser.role === "admin" ? "All Reports" : "My Reports"}
+        subtitle={`${reports.length} total reports`}
+      />
 
       {/* Filters */}
       <div style={{ display: "flex", gap: 12, marginBottom: 20 }}>
@@ -805,26 +1817,111 @@ function ReportsPage({ currentUser, onViewReport }) {
               <tr>
                 {[
                   currentUser.role === "admin" && "Distributor",
-                  "Title","Period","Rows","Status","Uploaded","Actions"
-                ].filter(Boolean).map(h => (
-                  <th key={h} style={{ textAlign: "left", padding: "10px 12px", color: G.textMuted, fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, borderBottom: `1px solid ${G.border}` }}>{h}</th>
-                ))}
+                  "Title",
+                  "Period",
+                  "Rows",
+                  "Status",
+                  "Uploaded",
+                  "Actions",
+                ]
+                  .filter(Boolean)
+                  .map((h) => (
+                    <th
+                      key={h}
+                      style={{
+                        textAlign: "left",
+                        padding: "10px 12px",
+                        color: G.textMuted,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        textTransform: "uppercase",
+                        letterSpacing: 0.5,
+                        borderBottom: `1px solid ${G.border}`,
+                      }}
+                    >
+                      {h}
+                    </th>
+                  ))}
               </tr>
             </thead>
             <tbody>
               {filtered.map((r) => (
-                <tr key={r._id} style={{ borderBottom: `1px solid ${G.border}` }}>
-                  {currentUser.role === "admin" && <td style={{ padding: "12px", color: G.text, fontSize: 14, fontWeight: 600 }}>{r.distributor?.name}</td>}
-                  <td style={{ padding: "12px", color: G.text, fontSize: 14, fontWeight: 600 }}>{r.title}</td>
-                  <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>{MONTH_NAMES[r.month-1]} {r.year}</td>
-                  <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>{r.rowCount}</td>
-                  <td style={{ padding: "12px" }}><StatusBadge status={r.status} /></td>
-                  <td style={{ padding: "12px", color: G.textMuted, fontSize: 13 }}>{new Date(r.createdAt).toLocaleDateString()}</td>
+                <tr
+                  key={r._id}
+                  style={{ borderBottom: `1px solid ${G.border}` }}
+                >
+                  {currentUser.role === "admin" && (
+                    <td
+                      style={{
+                        padding: "12px",
+                        color: G.text,
+                        fontSize: 14,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {r.distributor?.name}
+                    </td>
+                  )}
+                  <td
+                    style={{
+                      padding: "12px",
+                      color: G.text,
+                      fontSize: 14,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {r.title}
+                  </td>
+                  <td
+                    style={{ padding: "12px", color: G.textSub, fontSize: 14 }}
+                  >
+                    {MONTH_NAMES[r.month - 1]} {r.year}
+                  </td>
+                  <td
+                    style={{ padding: "12px", color: G.textSub, fontSize: 14 }}
+                  >
+                    {r.rowCount}
+                  </td>
+                  <td style={{ padding: "12px" }}>
+                    <StatusBadge status={r.status} />
+                  </td>
+                  <td
+                    style={{
+                      padding: "12px",
+                      color: G.textMuted,
+                      fontSize: 13,
+                    }}
+                  >
+                    {new Date(r.createdAt).toLocaleDateString()}
+                  </td>
                   <td style={{ padding: "12px" }}>
                     <div style={{ display: "flex", gap: 6 }}>
-                      <button onClick={() => onViewReport(r._id)} style={{ ...G.btn, padding: "5px 12px", fontSize: 12 }}>View</button>
-                      <button onClick={() => handleExport(r)} style={{ ...G.btnGhost, padding: "5px 12px", fontSize: 12 }}>Export</button>
-                      <button onClick={() => handleDelete(r._id)} style={{ ...G.btnDanger, padding: "5px 10px", fontSize: 12 }}>✕</button>
+                      <button
+                        onClick={() => onViewReport(r._id)}
+                        style={{ ...G.btn, padding: "5px 12px", fontSize: 12 }}
+                      >
+                        View
+                      </button>
+                      <button
+                        onClick={() => handleExport(r)}
+                        style={{
+                          ...G.btnGhost,
+                          padding: "5px 12px",
+                          fontSize: 12,
+                        }}
+                      >
+                        Export
+                      </button>
+                      <button
+                        onClick={() => handleDelete(r._id)}
+                        style={{
+                          ...G.btnDanger,
+                          padding: "5px 10px",
+                          fontSize: 12,
+                        }}
+                      >
+                        ✕
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -873,7 +1970,10 @@ function UploadPage({ onSuccess }) {
 
   return (
     <div>
-      <PageHeader title="Upload Report" subtitle="Upload your monthly Excel report" />
+      <PageHeader
+        title="Upload Report"
+        subtitle="Upload your monthly Excel report"
+      />
       <div style={{ maxWidth: 560 }}>
         <form onSubmit={handleSubmit} style={G.card}>
           <FormField
@@ -883,38 +1983,113 @@ function UploadPage({ onSuccess }) {
             placeholder="e.g. Sales Report Q1"
             required
           />
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div
+            style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}
+          >
             <div style={{ marginBottom: 20 }}>
-              <label style={{ display: "block", color: G.textSub, fontSize: 13, fontWeight: 600, marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 }}>Month *</label>
-              <select value={form.month} onChange={(e) => setForm({ ...form, month: parseInt(e.target.value) })} style={G.input} required>
-                {MONTH_NAMES.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
+              <label
+                style={{
+                  display: "block",
+                  color: G.textSub,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  marginBottom: 8,
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                }}
+              >
+                Month *
+              </label>
+              <select
+                value={form.month}
+                onChange={(e) =>
+                  setForm({ ...form, month: parseInt(e.target.value) })
+                }
+                style={G.input}
+                required
+              >
+                {MONTH_NAMES.map((m, i) => (
+                  <option key={i} value={i + 1}>
+                    {m}
+                  </option>
+                ))}
               </select>
             </div>
             <div style={{ marginBottom: 20 }}>
-              <label style={{ display: "block", color: G.textSub, fontSize: 13, fontWeight: 600, marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 }}>Year *</label>
-              <select value={form.year} onChange={(e) => setForm({ ...form, year: parseInt(e.target.value) })} style={G.input} required>
-                {[2023, 2024, 2025, 2026].map((y) => <option key={y} value={y}>{y}</option>)}
+              <label
+                style={{
+                  display: "block",
+                  color: G.textSub,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  marginBottom: 8,
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                }}
+              >
+                Year *
+              </label>
+              <select
+                value={form.year}
+                onChange={(e) =>
+                  setForm({ ...form, year: parseInt(e.target.value) })
+                }
+                style={G.input}
+                required
+              >
+                {[2023, 2024, 2025, 2026].map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
           {/* Drop zone */}
           <div style={{ marginBottom: 24 }}>
-            <label style={{ display: "block", color: G.textSub, fontSize: 13, fontWeight: 600, marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 }}>Excel File *</label>
+            <label
+              style={{
+                display: "block",
+                color: G.textSub,
+                fontSize: 13,
+                fontWeight: 600,
+                marginBottom: 8,
+                textTransform: "uppercase",
+                letterSpacing: 0.5,
+              }}
+            >
+              Excel File *
+            </label>
             <div
               onClick={() => fileRef.current?.click()}
               style={{
                 border: `2px dashed ${file ? G.accent : G.border}`,
-                borderRadius: 10, padding: "32px 20px", textAlign: "center",
-                cursor: "pointer", transition: "all 0.2s",
+                borderRadius: 10,
+                padding: "32px 20px",
+                textAlign: "center",
+                cursor: "pointer",
+                transition: "all 0.2s",
                 background: file ? G.accentDim : "transparent",
               }}
             >
-              <div style={{ fontSize: 32, marginBottom: 8 }}>{file ? "📄" : "📂"}</div>
-              <div style={{ color: file ? G.accent : G.textMuted, fontSize: 14, fontWeight: 600 }}>
+              <div style={{ fontSize: 32, marginBottom: 8 }}>
+                {file ? "📄" : "📂"}
+              </div>
+              <div
+                style={{
+                  color: file ? G.accent : G.textMuted,
+                  fontSize: 14,
+                  fontWeight: 600,
+                }}
+              >
                 {file ? file.name : "Click to select or drag & drop"}
               </div>
-              {!file && <div style={{ color: G.textMuted, fontSize: 12, marginTop: 4 }}>Supports .xlsx, .xls, .csv — max 10MB</div>}
+              {!file && (
+                <div style={{ color: G.textMuted, fontSize: 12, marginTop: 4 }}>
+                  Supports .xlsx, .xls, .csv — max 10MB
+                </div>
+              )}
             </div>
             <input
               ref={fileRef}
@@ -924,13 +2099,35 @@ function UploadPage({ onSuccess }) {
               onChange={(e) => setFile(e.target.files[0] || null)}
             />
             {file && (
-              <div style={{ marginTop: 8, display: "flex", justifyContent: "flex-end" }}>
-                <button type="button" onClick={() => setFile(null)} style={{ ...G.btnDanger, padding: "4px 10px", fontSize: 12 }}>Remove</button>
+              <div
+                style={{
+                  marginTop: 8,
+                  display: "flex",
+                  justifyContent: "flex-end",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setFile(null)}
+                  style={{ ...G.btnDanger, padding: "4px 10px", fontSize: 12 }}
+                >
+                  Remove
+                </button>
               </div>
             )}
           </div>
 
-          <button type="submit" disabled={uploading} style={{ ...G.btn, width: "100%", padding: "13px", fontSize: 15, opacity: uploading ? 0.6 : 1 }}>
+          <button
+            type="submit"
+            disabled={uploading}
+            style={{
+              ...G.btn,
+              width: "100%",
+              padding: "13px",
+              fontSize: 15,
+              opacity: uploading ? 0.6 : 1,
+            }}
+          >
             {uploading ? "Uploading…" : "Upload Report"}
           </button>
         </form>
@@ -952,7 +2149,8 @@ function ReportViewer({ reportId, currentUser, onBack }) {
   const [statusUpdating, setStatusUpdating] = useState(false);
 
   useEffect(() => {
-    api.get(`/reports/${reportId}`)
+    api
+      .get(`/reports/${reportId}`)
       .then((d) => {
         setReport(d.report);
         setEditedData(JSON.parse(JSON.stringify(d.report.data || [])));
@@ -963,7 +2161,7 @@ function ReportViewer({ reportId, currentUser, onBack }) {
 
   const handleCellEdit = (rowIdx, header, value) => {
     const updated = editedData.map((row, i) =>
-      i === rowIdx ? { ...row, [header]: value } : row
+      i === rowIdx ? { ...row, [header]: value } : row,
     );
     setEditedData(updated);
     setDirty(true);
@@ -997,7 +2195,10 @@ function ReportViewer({ reportId, currentUser, onBack }) {
 
   const handleExport = async () => {
     try {
-      await api.downloadExport(`/reports/${reportId}/export`, `${report.title}_${MONTH_NAMES[report.month-1]}_${report.year}.xlsx`);
+      await api.downloadExport(
+        `/reports/${reportId}/export`,
+        `${report.title}_${MONTH_NAMES[report.month - 1]}_${report.year}.xlsx`,
+      );
     } catch (err) {
       toast(err.message, "error");
     }
@@ -1021,12 +2222,29 @@ function ReportViewer({ reportId, currentUser, onBack }) {
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 6 }}>
-        <button onClick={onBack} style={{ ...G.btnGhost, padding: "6px 14px", fontSize: 13 }}>← Back</button>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 16,
+          marginBottom: 6,
+        }}
+      >
+        <button
+          onClick={onBack}
+          style={{ ...G.btnGhost, padding: "6px 14px", fontSize: 13 }}
+        >
+          ← Back
+        </button>
         <div style={{ flex: 1 }}>
-          <h2 style={{ color: G.text, margin: 0, fontSize: 22, fontWeight: 800 }}>{report.title}</h2>
+          <h2
+            style={{ color: G.text, margin: 0, fontSize: 22, fontWeight: 800 }}
+          >
+            {report.title}
+          </h2>
           <div style={{ color: G.textMuted, fontSize: 14, marginTop: 2 }}>
-            {report.distributor?.name} · {MONTH_NAMES[report.month - 1]} {report.year} · {editedData.length} rows
+            {report.distributor?.name} · {MONTH_NAMES[report.month - 1]}{" "}
+            {report.year} · {editedData.length} rows
           </div>
         </div>
         <StatusBadge status={report.status} />
@@ -1042,64 +2260,162 @@ function ReportViewer({ reportId, currentUser, onBack }) {
             <option value="approved">Approved</option>
           </select>
         )}
-        <button onClick={handleExport} style={{ ...G.btnGhost, padding: "8px 16px", fontSize: 13 }}>⬇ Export</button>
+        <button
+          onClick={handleExport}
+          style={{ ...G.btnGhost, padding: "8px 16px", fontSize: 13 }}
+        >
+          ⬇ Export
+        </button>
         {dirty && (
-          <button onClick={handleSave} disabled={saving} style={{ ...G.btn, padding: "8px 18px", opacity: saving ? 0.6 : 1 }}>
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            style={{ ...G.btn, padding: "8px 18px", opacity: saving ? 0.6 : 1 }}
+          >
             {saving ? "Saving…" : "Save Changes"}
           </button>
         )}
       </div>
 
       {dirty && (
-        <div style={{ background: "rgba(232,197,71,0.08)", border: `1px solid rgba(232,197,71,0.2)`, borderRadius: 8, padding: "10px 16px", marginBottom: 16, color: G.accent, fontSize: 13 }}>
+        <div
+          style={{
+            background: "rgba(232,197,71,0.08)",
+            border: `1px solid rgba(232,197,71,0.2)`,
+            borderRadius: 8,
+            padding: "10px 16px",
+            marginBottom: 16,
+            color: G.accent,
+            fontSize: 13,
+          }}
+        >
           You have unsaved changes. Click "Save Changes" to persist them.
         </div>
       )}
 
       {/* Editable Table */}
       <div style={{ ...G.card, padding: 0, overflow: "hidden" }}>
-        <div style={{ overflowX: "auto", maxHeight: "60vh", overflowY: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+        <div
+          style={{ overflowX: "auto", maxHeight: "60vh", overflowY: "auto" }}
+        >
+          <table
+            style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}
+          >
             <thead style={{ position: "sticky", top: 0, zIndex: 2 }}>
               <tr style={{ background: G.bg }}>
-                <th style={{ padding: "10px 8px", color: G.textMuted, fontSize: 11, fontWeight: 600, textAlign: "center", borderBottom: `1px solid ${G.border}`, width: 40 }}>#</th>
+                <th
+                  style={{
+                    padding: "10px 8px",
+                    color: G.textMuted,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    textAlign: "center",
+                    borderBottom: `1px solid ${G.border}`,
+                    width: 40,
+                  }}
+                >
+                  #
+                </th>
                 {report.headers.map((h) => (
-                  <th key={h} style={{ padding: "10px 12px", color: G.textMuted, fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4, borderBottom: `1px solid ${G.border}`, textAlign: "left", whiteSpace: "nowrap" }}>{h}</th>
+                  <th
+                    key={h}
+                    style={{
+                      padding: "10px 12px",
+                      color: G.textMuted,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      textTransform: "uppercase",
+                      letterSpacing: 0.4,
+                      borderBottom: `1px solid ${G.border}`,
+                      textAlign: "left",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {h}
+                  </th>
                 ))}
-                <th style={{ padding: "10px 8px", width: 40, borderBottom: `1px solid ${G.border}` }} />
+                <th
+                  style={{
+                    padding: "10px 8px",
+                    width: 40,
+                    borderBottom: `1px solid ${G.border}`,
+                  }}
+                />
               </tr>
             </thead>
             <tbody>
               {editedData.map((row, rowIdx) => (
-                <tr key={rowIdx} style={{ borderBottom: `1px solid ${G.border}` }}>
-                  <td style={{ padding: "6px 8px", color: G.textMuted, fontSize: 12, textAlign: "center" }}>{rowIdx + 1}</td>
+                <tr
+                  key={rowIdx}
+                  style={{ borderBottom: `1px solid ${G.border}` }}
+                >
+                  <td
+                    style={{
+                      padding: "6px 8px",
+                      color: G.textMuted,
+                      fontSize: 12,
+                      textAlign: "center",
+                    }}
+                  >
+                    {rowIdx + 1}
+                  </td>
                   {report.headers.map((h) => (
                     <td key={h} style={{ padding: "4px 6px" }}>
                       <input
                         value={row[h] !== undefined ? String(row[h]) : ""}
-                        onChange={(e) => handleCellEdit(rowIdx, h, e.target.value)}
+                        onChange={(e) =>
+                          handleCellEdit(rowIdx, h, e.target.value)
+                        }
                         style={{
-                          background: "transparent", border: "1px solid transparent",
-                          borderRadius: 5, color: G.text, padding: "5px 8px",
-                          fontSize: 13, width: "100%", minWidth: 80,
+                          background: "transparent",
+                          border: "1px solid transparent",
+                          borderRadius: 5,
+                          color: G.text,
+                          padding: "5px 8px",
+                          fontSize: 13,
+                          width: "100%",
+                          minWidth: 80,
                           fontFamily: "'DM Sans', sans-serif",
-                          outline: "none", transition: "border 0.15s",
+                          outline: "none",
+                          transition: "border 0.15s",
                         }}
-                        onFocus={(e) => e.target.style.borderColor = G.border}
-                        onBlur={(e) => e.target.style.borderColor = "transparent"}
+                        onFocus={(e) => (e.target.style.borderColor = G.border)}
+                        onBlur={(e) =>
+                          (e.target.style.borderColor = "transparent")
+                        }
                       />
                     </td>
                   ))}
                   <td style={{ padding: "4px 6px", textAlign: "center" }}>
-                    <button onClick={() => handleDeleteRow(rowIdx)} style={{ background: "none", border: "none", color: G.textMuted, cursor: "pointer", fontSize: 14, padding: "4px 6px" }} title="Delete row">✕</button>
+                    <button
+                      onClick={() => handleDeleteRow(rowIdx)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: G.textMuted,
+                        cursor: "pointer",
+                        fontSize: 14,
+                        padding: "4px 6px",
+                      }}
+                      title="Delete row"
+                    >
+                      ✕
+                    </button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <div style={{ padding: "12px 16px", borderTop: `1px solid ${G.border}` }}>
-          <button onClick={handleAddRow} style={{ ...G.btnGhost, padding: "7px 16px", fontSize: 13 }}>+ Add Row</button>
+        <div
+          style={{ padding: "12px 16px", borderTop: `1px solid ${G.border}` }}
+        >
+          <button
+            onClick={handleAddRow}
+            style={{ ...G.btnGhost, padding: "7px 16px", fontSize: 13 }}
+          >
+            + Add Row
+          </button>
         </div>
       </div>
     </div>
@@ -1111,16 +2427,25 @@ function ReportViewer({ reportId, currentUser, onBack }) {
 // ─────────────────────────────────────────────
 function SettingsPage({ user }) {
   const toast = useToast();
-  const [form, setForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [form, setForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
   const [loading, setLoading] = useState(false);
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
-    if (form.newPassword !== form.confirmPassword) return toast("Passwords don't match", "error");
-    if (form.newPassword.length < 6) return toast("Password must be at least 6 characters", "error");
+    if (form.newPassword !== form.confirmPassword)
+      return toast("Passwords don't match", "error");
+    if (form.newPassword.length < 6)
+      return toast("Password must be at least 6 characters", "error");
     setLoading(true);
     try {
-      await api.put("/auth/change-password", { currentPassword: form.currentPassword, newPassword: form.newPassword });
+      await api.put("/auth/change-password", {
+        currentPassword: form.currentPassword,
+        newPassword: form.newPassword,
+      });
       toast("Password changed successfully!");
       setForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
     } catch (err) {
@@ -1135,23 +2460,81 @@ function SettingsPage({ user }) {
       <PageHeader title="Settings" subtitle="Manage your account settings" />
       <div style={{ maxWidth: 480 }}>
         <div style={{ ...G.card, marginBottom: 20 }}>
-          <h3 style={{ color: G.text, margin: "0 0 16px", fontSize: 16, fontWeight: 700 }}>Account Info</h3>
+          <h3
+            style={{
+              color: G.text,
+              margin: "0 0 16px",
+              fontSize: 16,
+              fontWeight: 700,
+            }}
+          >
+            Account Info
+          </h3>
           <div style={{ display: "grid", gap: 12 }}>
-            {[["Name", user.name], ["Email", user.email], ["Role", user.role], user.company && ["Company", user.company]].filter(Boolean).map(([k, v]) => (
-              <div key={k} style={{ display: "flex", gap: 12 }}>
-                <span style={{ color: G.textMuted, fontSize: 14, width: 100 }}>{k}</span>
-                <span style={{ color: G.text, fontSize: 14, fontWeight: 600 }}>{v}</span>
-              </div>
-            ))}
+            {[
+              ["Name", user.name],
+              ["Email", user.email],
+              ["Role", user.role],
+              user.company && ["Company", user.company],
+            ]
+              .filter(Boolean)
+              .map(([k, v]) => (
+                <div key={k} style={{ display: "flex", gap: 12 }}>
+                  <span
+                    style={{ color: G.textMuted, fontSize: 14, width: 100 }}
+                  >
+                    {k}
+                  </span>
+                  <span
+                    style={{ color: G.text, fontSize: 14, fontWeight: 600 }}
+                  >
+                    {v}
+                  </span>
+                </div>
+              ))}
           </div>
         </div>
 
         <form onSubmit={handleChangePassword} style={G.card}>
-          <h3 style={{ color: G.text, margin: "0 0 20px", fontSize: 16, fontWeight: 700 }}>Change Password</h3>
-          <FormField label="Current Password" type="password" value={form.currentPassword} onChange={(v) => setForm({ ...form, currentPassword: v })} placeholder="••••••••" required />
-          <FormField label="New Password" type="password" value={form.newPassword} onChange={(v) => setForm({ ...form, newPassword: v })} placeholder="Min. 6 characters" required />
-          <FormField label="Confirm New Password" type="password" value={form.confirmPassword} onChange={(v) => setForm({ ...form, confirmPassword: v })} placeholder="Repeat new password" required />
-          <button type="submit" disabled={loading} style={{ ...G.btn, opacity: loading ? 0.6 : 1 }}>
+          <h3
+            style={{
+              color: G.text,
+              margin: "0 0 20px",
+              fontSize: 16,
+              fontWeight: 700,
+            }}
+          >
+            Change Password
+          </h3>
+          <FormField
+            label="Current Password"
+            type="password"
+            value={form.currentPassword}
+            onChange={(v) => setForm({ ...form, currentPassword: v })}
+            placeholder="••••••••"
+            required
+          />
+          <FormField
+            label="New Password"
+            type="password"
+            value={form.newPassword}
+            onChange={(v) => setForm({ ...form, newPassword: v })}
+            placeholder="Min. 6 characters"
+            required
+          />
+          <FormField
+            label="Confirm New Password"
+            type="password"
+            value={form.confirmPassword}
+            onChange={(v) => setForm({ ...form, confirmPassword: v })}
+            placeholder="Repeat new password"
+            required
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            style={{ ...G.btn, opacity: loading ? 0.6 : 1 }}
+          >
             {loading ? "Changing…" : "Change Password"}
           </button>
         </form>
@@ -1165,20 +2548,58 @@ function SettingsPage({ user }) {
 // ─────────────────────────────────────────────
 function PageHeader({ title, subtitle, children }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        marginBottom: 24,
+      }}
+    >
       <div>
-        <h2 style={{ color: G.text, margin: "0 0 4px", fontSize: 24, fontWeight: 800, letterSpacing: -0.5 }}>{title}</h2>
-        {subtitle && <p style={{ color: G.textMuted, margin: 0, fontSize: 14 }}>{subtitle}</p>}
+        <h2
+          style={{
+            color: G.text,
+            margin: "0 0 4px",
+            fontSize: 24,
+            fontWeight: 800,
+            letterSpacing: -0.5,
+          }}
+        >
+          {title}
+        </h2>
+        {subtitle && (
+          <p style={{ color: G.textMuted, margin: 0, fontSize: 14 }}>
+            {subtitle}
+          </p>
+        )}
       </div>
       {children && <div style={{ display: "flex", gap: 10 }}>{children}</div>}
     </div>
   );
 }
 
-function FormField({ label, value, onChange, type = "text", placeholder, required }) {
+function FormField({
+  label,
+  value,
+  onChange,
+  type = "text",
+  placeholder,
+  required,
+}) {
   return (
     <div style={{ marginBottom: 18 }}>
-      <label style={{ display: "block", color: G.textSub, fontSize: 13, fontWeight: 600, marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 }}>
+      <label
+        style={{
+          display: "block",
+          color: G.textSub,
+          fontSize: 13,
+          fontWeight: 600,
+          marginBottom: 8,
+          textTransform: "uppercase",
+          letterSpacing: 0.5,
+        }}
+      >
         {label}
       </label>
       <input
@@ -1196,12 +2617,30 @@ function FormField({ label, value, onChange, type = "text", placeholder, require
 function StatusBadge({ status }) {
   const map = {
     pending: { bg: "rgba(224,85,85,0.12)", color: "#e05555", label: "Pending" },
-    reviewed: { bg: "rgba(74,158,255,0.12)", color: "#4a9eff", label: "Reviewed" },
-    approved: { bg: "rgba(59,196,122,0.12)", color: "#3bc47a", label: "Approved" },
+    reviewed: {
+      bg: "rgba(74,158,255,0.12)",
+      color: "#4a9eff",
+      label: "Reviewed",
+    },
+    approved: {
+      bg: "rgba(59,196,122,0.12)",
+      color: "#3bc47a",
+      label: "Approved",
+    },
   };
   const s = map[status] || map.pending;
   return (
-    <span style={{ background: s.bg, color: s.color, fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 20, whiteSpace: "nowrap" }}>
+    <span
+      style={{
+        background: s.bg,
+        color: s.color,
+        fontSize: 12,
+        fontWeight: 700,
+        padding: "3px 10px",
+        borderRadius: 20,
+        whiteSpace: "nowrap",
+      }}
+    >
       {s.label}
     </span>
   );
@@ -1212,19 +2651,54 @@ function ReportListTable({ reports, onView }) {
     <table style={{ width: "100%", borderCollapse: "collapse" }}>
       <thead>
         <tr>
-          {["Title","Period","Rows","Status","Date"].map(h => (
-            <th key={h} style={{ textAlign: "left", padding: "8px 12px", color: G.textMuted, fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, borderBottom: `1px solid ${G.border}` }}>{h}</th>
+          {["Title", "Period", "Rows", "Status", "Date"].map((h) => (
+            <th
+              key={h}
+              style={{
+                textAlign: "left",
+                padding: "8px 12px",
+                color: G.textMuted,
+                fontSize: 12,
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: 0.5,
+                borderBottom: `1px solid ${G.border}`,
+              }}
+            >
+              {h}
+            </th>
           ))}
         </tr>
       </thead>
       <tbody>
         {reports.map((r) => (
-          <tr key={r._id} onClick={() => onView(r._id)} style={{ borderBottom: `1px solid ${G.border}`, cursor: "pointer" }}>
-            <td style={{ padding: "12px", color: G.text, fontWeight: 600, fontSize: 14 }}>{r.title}</td>
-            <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>{MONTH_NAMES[r.month-1]} {r.year}</td>
-            <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>{r.rowCount}</td>
-            <td style={{ padding: "12px" }}><StatusBadge status={r.status} /></td>
-            <td style={{ padding: "12px", color: G.textMuted, fontSize: 13 }}>{new Date(r.createdAt).toLocaleDateString()}</td>
+          <tr
+            key={r._id}
+            onClick={() => onView(r._id)}
+            style={{ borderBottom: `1px solid ${G.border}`, cursor: "pointer" }}
+          >
+            <td
+              style={{
+                padding: "12px",
+                color: G.text,
+                fontWeight: 600,
+                fontSize: 14,
+              }}
+            >
+              {r.title}
+            </td>
+            <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>
+              {MONTH_NAMES[r.month - 1]} {r.year}
+            </td>
+            <td style={{ padding: "12px", color: G.textSub, fontSize: 14 }}>
+              {r.rowCount}
+            </td>
+            <td style={{ padding: "12px" }}>
+              <StatusBadge status={r.status} />
+            </td>
+            <td style={{ padding: "12px", color: G.textMuted, fontSize: 13 }}>
+              {new Date(r.createdAt).toLocaleDateString()}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -1234,13 +2708,19 @@ function ReportListTable({ reports, onView }) {
 
 function LoadingSpinner() {
   return (
-    <div style={{ display: "flex", justifyContent: "center", padding: "80px 0" }}>
-      <div style={{
-        width: 36, height: 36, borderRadius: "50%",
-        border: `3px solid ${G.border}`,
-        borderTopColor: G.accent,
-        animation: "spin 0.8s linear infinite",
-      }} />
+    <div
+      style={{ display: "flex", justifyContent: "center", padding: "80px 0" }}
+    >
+      <div
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: "50%",
+          border: `3px solid ${G.border}`,
+          borderTopColor: G.accent,
+          animation: "spin 0.8s linear infinite",
+        }}
+      />
     </div>
   );
 }
@@ -1249,8 +2729,20 @@ function EmptyState({ message, action }) {
   return (
     <div style={{ textAlign: "center", padding: "60px 20px" }}>
       <div style={{ fontSize: 48, marginBottom: 12, opacity: 0.3 }}>📭</div>
-      <div style={{ color: G.textMuted, fontSize: 15, marginBottom: action ? 20 : 0 }}>{message}</div>
-      {action && <button onClick={action.onClick} style={G.btn}>{action.label}</button>}
+      <div
+        style={{
+          color: G.textMuted,
+          fontSize: 15,
+          marginBottom: action ? 20 : 0,
+        }}
+      >
+        {message}
+      </div>
+      {action && (
+        <button onClick={action.onClick} style={G.btn}>
+          {action.label}
+        </button>
+      )}
     </div>
   );
 }
@@ -1267,7 +2759,8 @@ function App() {
   useEffect(() => {
     const token = localStorage.getItem("dp_token");
     if (token) {
-      api.get("/auth/me")
+      api
+        .get("/auth/me")
         .then((d) => setUser(d.user))
         .catch(() => localStorage.removeItem("dp_token"))
         .finally(() => setLoading(false));
@@ -1298,7 +2791,15 @@ function App() {
 
   if (loading) {
     return (
-      <div style={{ minHeight: "100vh", background: G.bg, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div
+        style={{
+          minHeight: "100vh",
+          background: G.bg,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
         <LoadingSpinner />
       </div>
     );
@@ -1320,16 +2821,22 @@ function App() {
     }
     switch (page) {
       case "dashboard":
-        return isAdmin
-          ? <AdminDashboard onNavigate={handleNavigate} />
-          : <DistributorDashboard user={user} onNavigate={handleNavigate} />;
+        return isAdmin ? (
+          <AdminDashboard onNavigate={handleNavigate} />
+        ) : (
+          <DistributorDashboard user={user} onNavigate={handleNavigate} />
+        );
       case "distributors":
         return isAdmin ? <DistributorsPage /> : null;
       case "reports":
       case "myreports":
-        return <ReportsPage currentUser={user} onViewReport={handleViewReport} />;
+        return (
+          <ReportsPage currentUser={user} onViewReport={handleViewReport} />
+        );
       case "upload":
-        return !isAdmin ? <UploadPage onSuccess={(id) => handleViewReport(id)} /> : null;
+        return !isAdmin ? (
+          <UploadPage onSuccess={(id) => handleViewReport(id)} />
+        ) : null;
       case "settings":
         return <SettingsPage user={user} />;
       default:
@@ -1338,9 +2845,28 @@ function App() {
   };
 
   return (
-    <div style={{ display: "flex", minHeight: "100vh", background: G.bg, fontFamily: "'DM Sans', sans-serif" }}>
-      <Sidebar user={user} currentPage={page} onNavigate={handleNavigate} onLogout={handleLogout} />
-      <main style={{ flex: 1, padding: "32px", overflowY: "auto", maxWidth: "100%" }}>
+    <div
+      style={{
+        display: "flex",
+        minHeight: "100vh",
+        background: G.bg,
+        fontFamily: "'DM Sans', sans-serif",
+      }}
+    >
+      <Sidebar
+        user={user}
+        currentPage={page}
+        onNavigate={handleNavigate}
+        onLogout={handleLogout}
+      />
+      <main
+        style={{
+          flex: 1,
+          padding: "32px",
+          overflowY: "auto",
+          maxWidth: "100%",
+        }}
+      >
         {renderPage()}
       </main>
     </div>
